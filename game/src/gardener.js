@@ -34,14 +34,19 @@ export function drawGardener(ctx, g, scale = 1) {
   const bob = g.moving ? Math.sin(g.step) * 2 * scale : 0;
   const x = g.x;
   const y = g.y + bob;
+  // Shadow stays on the ground even while the walk bobs — otherwise she
+  // floats. Drawn first, at the un-bobbed ground line.
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x, g.y);
   ctx.scale(scale, scale);
-  // Shadow.
-  ctx.fillStyle = 'rgba(20, 12, 4, 0.28)';
+  ctx.fillStyle = 'rgba(20, 12, 4, 0.30)';
   ctx.beginPath();
   ctx.ellipse(0, 22, 15, 5, 0, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
   // Boots.
   ctx.fillStyle = '#5d3a1e';
   ctx.fillRect(-9, 14, 7, 8);

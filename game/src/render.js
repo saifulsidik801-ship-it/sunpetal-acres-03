@@ -22,6 +22,58 @@ function wobble(i, t, amp, speed) {
   return Math.sin(i * 12.9898 + t * speed) * amp;
 }
 
+// Deterministic 0..1 hash from two integers — stable speckles that never
+// flicker between frames.
+function hash2(a, b) {
+  const h = (a * 374761393 + b * 668265263) ^ 0x5bf03635;
+  const x = (h ^ (h >> 13)) * 1274126177;
+  return (((x ^ (x >> 16)) >>> 0) % 1000) / 1000;
+}
+
+// A little heap of dug earth at a plant's foot: the stem disappears INTO
+// it, so the crop is rooted in the ground instead of floating on a card.
+function drawSoilMound(ctx, x, y, w) {
+  ctx.save();
+  ctx.fillStyle = '#4a2c14';
+  ctx.beginPath();
+  ctx.ellipse(x, y, w, w * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#6b4423';
+  ctx.beginPath();
+  ctx.ellipse(x, y - 1, w * 0.82, w * 0.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Dirt clumps and a pebble at the base.
+  ctx.fillStyle = '#3a2110';
+  for (const [dx, dy, r] of [[-w * 0.55, 1, 2.2], [w * 0.5, 2, 1.8], [w * 0.15, 3, 1.5]]) {
+    ctx.beginPath();
+    ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#8d8578';
+  ctx.beginPath();
+  ctx.arc(x + w * 0.7, y - 1, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// A dug bed is not a perfect card: its edges wobble like turned earth.
+// Same path is used for the shadow, the clip and the border so they agree.
+function bedPath(ctx, r, i) {
+  const w = r.w, h = r.h, x = r.x, y = r.y, rad = 9;
+  const o = (k) => (hash2(i, k) - 0.5) * 5; // ±2.5 px wobble
+  ctx.beginPath();
+  ctx.moveTo(x + rad + o(1), y + o(2));
+  ctx.lineTo(x + w - rad + o(3), y + o(4));
+  ctx.quadraticCurveTo(x + w + o(5), y, x + w + o(6), y + rad + o(7));
+  ctx.lineTo(x + w + o(8), y + h - rad + o(9));
+  ctx.quadraticCurveTo(x + w, y + h + o(10), x + w - rad + o(11), y + h + o(12));
+  ctx.lineTo(x + rad + o(13), y + h + o(14));
+  ctx.quadraticCurveTo(x + o(15), y + h, x + o(16), y + h - rad + o(17));
+  ctx.lineTo(x + o(18), y + rad + o(19));
+  ctx.quadraticCurveTo(x, y + o(20), x + rad + o(1), y + o(2));
+  ctx.closePath();
+}
+
 function drawBackdrop(ctx, images, state) {
   const img = images[seasonOf(state.day).bg];
   if (img) {
@@ -219,25 +271,98 @@ function drawBeds(ctx, state, t) {
     const r = bedRect(i);
     const selected = state.selectedBed === i;
     const ready = bedReady(bed);
-    // Soil.
-    ctx.fillStyle = '#6b4423';
-    roundRect(ctx, r.x, r.y, r.w, r.h, 9);
+    // Contact shadow: the bed sits ON the ground.
+    ctx.save();
+    ctx.translate(2, 5);
+    ctx.fillStyle = 'rgba(20, 10, 2, 0.30)';
+    bedPath(ctx, r, i);
     ctx.fill();
-    ctx.strokeStyle = ready ? '#f7c948' : selected ? '#ffd97a' : '#4a2c14';
-    ctx.lineWidth = ready || selected ? 3 : 2;
-    ctx.stroke();
-    // Furrows.
-    ctx.strokeStyle = 'rgba(40, 20, 6, 0.55)';
-    ctx.lineWidth = 1.5;
-    for (const fy of [r.y + 16, r.y + 31, r.y + 46]) {
+    ctx.restore();
+    // Dug earth: a gradient body, clipped to the bed shape.
+    ctx.save();
+    bedPath(ctx, r, i);
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, r.y, 0, r.y + r.h);
+    g.addColorStop(0, '#7d5028');
+    g.addColorStop(0.45, '#6b4423');
+    g.addColorStop(1, '#54341a');
+    ctx.fillStyle = g;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    // Raised ridge along the top edge, where the digging turned the soil.
+    ctx.fillStyle = 'rgba(255, 205, 150, 0.20)';
+    ctx.fillRect(r.x, r.y, r.w, 7);
+    ctx.fillStyle = '#8a5a30';
+    for (let c = 0; c < 9; c++) {
+      const bx = r.x + 8 + c * 13 + hash2(i, c) * 5;
+      ctx.beginPath();
+      ctx.arc(bx, r.y + 6, 4.5 + hash2(i, c + 40) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Shaded front face: the bed has a dug front edge, not a flat card.
+    const gf = ctx.createLinearGradient(0, r.y + r.h - 12, 0, r.y + r.h);
+    gf.addColorStop(0, 'rgba(30, 16, 4, 0)');
+    gf.addColorStop(1, 'rgba(30, 16, 4, 0.45)');
+    ctx.fillStyle = gf;
+    ctx.fillRect(r.x, r.y + r.h - 12, r.w, 12);
+    // Soil texture: speckles and small stones, stable per bed.
+    for (let s = 0; s < 14; s++) {
+      const px = r.x + 8 + hash2(i, s) * (r.w - 16);
+      const py = r.y + 10 + hash2(i, s + 60) * (r.h - 20);
+      ctx.fillStyle = hash2(i, s + 120) > 0.5 ? 'rgba(40, 22, 8, 0.5)' : 'rgba(255, 214, 160, 0.22)';
+      ctx.beginPath();
+      ctx.arc(px, py, 1 + hash2(i, s + 180) * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let s = 0; s < 3; s++) {
+      const px = r.x + 14 + hash2(i, s + 200) * (r.w - 28);
+      const py = r.y + 14 + hash2(i, s + 240) * (r.h - 26);
+      ctx.fillStyle = '#8d8578';
+      ctx.beginPath();
+      ctx.arc(px, py, 2 + hash2(i, s + 280) * 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Furrows: wavy, with a light ridge just above each dark line.
+    for (let f = 0; f < 3; f++) {
+      const fy = r.y + 16 + f * 15;
+      const wob = 2 + hash2(i, f + 300) * 2;
+      ctx.strokeStyle = 'rgba(255, 220, 170, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r.x + 10, fy - 2);
+      ctx.quadraticCurveTo(r.x + r.w / 2, fy - 2 - wob, r.x + r.w - 10, fy - 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(40, 20, 6, 0.55)';
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(r.x + 10, fy);
-      ctx.lineTo(r.x + r.w - 10, fy);
+      ctx.quadraticCurveTo(r.x + r.w / 2, fy - wob, r.x + r.w - 10, fy);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = ready ? '#f7c948' : selected ? '#ffd97a' : 'rgba(58, 33, 16, 0.85)';
+    ctx.lineWidth = ready || selected ? 3 : 1.5;
+    bedPath(ctx, r, i);
+    ctx.stroke();
+    // Grass tufts overlapping the bed's edges: the bed is IN the ground.
+    ctx.strokeStyle = '#6fae4e';
+    ctx.lineWidth = 2;
+    for (let k = 0; k < 5; k++) {
+      const gx = r.x + 10 + hash2(i, k + 320) * (r.w - 20);
+      const top = k % 2 === 0;
+      const gy = top ? r.y + 2 : r.y + r.h - 2;
+      const dir = top ? -1 : 1;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx - 3, gy + dir * 8);
+      ctx.moveTo(gx, gy);
+      ctx.lineTo(gx + 3, gy + dir * 9);
       ctx.stroke();
     }
     const cx = r.x + r.w / 2;
     if (bed.crop !== null) {
       const crop = cropById(bed.crop);
+      // The plant grows OUT of a soil mound: stem rooted, not floating.
+      drawSoilMound(ctx, cx, r.y + 33, 15);
       drawCropSprite(ctx, crop, cx, r.y + 26, 26, bed.growth);
       if (ready) {
         // Sparkles on a ready crop.
@@ -276,6 +401,12 @@ function drawBeds(ctx, state, t) {
       ctx.strokeStyle = '#6fae4e';
       ctx.lineWidth = 2;
       for (const wx of [cx - 14, cx, cx + 14]) {
+        // Weeds root in a little soil tuft too.
+        ctx.fillStyle = '#4a2c14';
+        ctx.beginPath();
+        ctx.ellipse(wx, r.y + r.h - 12, 6, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#6fae4e';
         ctx.beginPath();
         ctx.moveTo(wx, r.y + r.h - 12);
         ctx.lineTo(wx - 3, r.y + r.h - 26);
