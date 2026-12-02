@@ -30,47 +30,78 @@ function hash2(a, b) {
   return (((x ^ (x >> 16)) >>> 0) % 1000) / 1000;
 }
 
-// A little heap of dug earth at a plant's foot: the stem disappears INTO
-// it, so the crop is rooted in the ground instead of floating on a card.
+// A heap of dug earth piled IN FRONT of a plant's stem. Drawn AFTER the
+// sprite, so the stem's bottom third disappears INTO the heap and the
+// crop emerges from the soil instead of sitting on it like a sticker.
+// (x, y) is the soil line: the heap's base sits on y, its peak rises
+// ~w*0.42 above it, and dirt clods pile around the rim.
 function drawSoilMound(ctx, x, y, w) {
   ctx.save();
-  ctx.fillStyle = '#4a2c14';
+  // Contact shadow under the heap, on the bed soil.
+  ctx.fillStyle = 'rgba(20, 10, 2, 0.35)';
   ctx.beginPath();
-  ctx.ellipse(x, y, w, w * 0.28, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 3, w * 1.05, w * 0.18, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // The heap itself: a dome of dark earth with a lighter turned top.
+  ctx.fillStyle = '#3a2110';
+  ctx.beginPath();
+  ctx.ellipse(x, y, w, w * 0.42, 0, Math.PI, 0);
   ctx.fill();
   ctx.fillStyle = '#6b4423';
   ctx.beginPath();
-  ctx.ellipse(x, y - 1, w * 0.82, w * 0.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y - 1, w * 0.78, w * 0.3, 0, Math.PI, 0);
   ctx.fill();
-  // Dirt clumps and a pebble at the base.
-  ctx.fillStyle = '#3a2110';
-  for (const [dx, dy, r] of [[-w * 0.55, 1, 2.2], [w * 0.5, 2, 1.8], [w * 0.15, 3, 1.5]]) {
+  // Dirt clods piled around the rim, and a pebble.
+  ctx.fillStyle = '#2a180a';
+  for (const [dx, dy, r] of [[-w * 0.8, 0, 3], [w * 0.75, 1, 2.6], [-w * 0.35, -w * 0.28, 2.4], [w * 0.4, -w * 0.22, 2.2]]) {
     ctx.beginPath();
     ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.fillStyle = '#8d8578';
   ctx.beginPath();
-  ctx.arc(x + w * 0.7, y - 1, 1.6, 0, Math.PI * 2);
+  ctx.arc(x + w * 0.6, y - w * 0.12, 1.8, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-// A dug bed is not a perfect card: its edges wobble like turned earth.
-// Same path is used for the shadow, the clip and the border so they agree.
+// A dug bed is NOT a card: its outline is a lumpy hand-dug patch. We
+// walk 20 points around the rectangle's perimeter, push each one in or
+// out along its edge normal by a deterministic hash (±7 px) plus a small
+// tangential jitter, and smooth through them with midpoint quadratics.
+// Same path is used for the shadow, the clip and the glow so they agree.
 function bedPath(ctx, r, i) {
-  const w = r.w, h = r.h, x = r.x, y = r.y, rad = 9;
-  const o = (k) => (hash2(i, k) - 0.5) * 5; // ±2.5 px wobble
+  const pts = [];
+  const per = 5; // points per edge
+  for (let k = 0; k < per; k++) {
+    const f = k / per;
+    pts.push({ x: r.x + f * r.w, y: r.y, nx: 0, ny: -1 });
+  }
+  for (let k = 0; k < per; k++) {
+    const f = k / per;
+    pts.push({ x: r.x + r.w, y: r.y + f * r.h, nx: 1, ny: 0 });
+  }
+  for (let k = 0; k < per; k++) {
+    const f = k / per;
+    pts.push({ x: r.x + r.w - f * r.w, y: r.y + r.h, nx: 0, ny: 1 });
+  }
+  for (let k = 0; k < per; k++) {
+    const f = k / per;
+    pts.push({ x: r.x, y: r.y + r.h - f * r.h, nx: -1, ny: 0 });
+  }
+  const n = pts.length;
+  const moved = pts.map((p, k) => {
+    const d = (hash2(i, k + 500) - 0.5) * 14; // ±7 px along the normal
+    const t = (hash2(i, k + 700) - 0.5) * 6; // ±3 px along the edge
+    return { x: p.x + p.nx * d - p.ny * t, y: p.y + p.ny * d + p.nx * t };
+  });
   ctx.beginPath();
-  ctx.moveTo(x + rad + o(1), y + o(2));
-  ctx.lineTo(x + w - rad + o(3), y + o(4));
-  ctx.quadraticCurveTo(x + w + o(5), y, x + w + o(6), y + rad + o(7));
-  ctx.lineTo(x + w + o(8), y + h - rad + o(9));
-  ctx.quadraticCurveTo(x + w, y + h + o(10), x + w - rad + o(11), y + h + o(12));
-  ctx.lineTo(x + rad + o(13), y + h + o(14));
-  ctx.quadraticCurveTo(x + o(15), y + h, x + o(16), y + h - rad + o(17));
-  ctx.lineTo(x + o(18), y + rad + o(19));
-  ctx.quadraticCurveTo(x, y + o(20), x + rad + o(1), y + o(2));
+  ctx.moveTo((moved[0].x + moved[n - 1].x) / 2, (moved[0].y + moved[n - 1].y) / 2);
+  for (let k = 0; k < n; k++) {
+    const p = moved[k];
+    const q = moved[(k + 1) % n];
+    ctx.quadraticCurveTo(p.x, p.y, (p.x + q.x) / 2, (p.y + q.y) / 2);
+  }
   ctx.closePath();
 }
 
@@ -271,13 +302,25 @@ function drawBeds(ctx, state, t) {
     const r = bedRect(i);
     const selected = state.selectedBed === i;
     const ready = bedReady(bed);
-    // Contact shadow: the bed sits ON the ground.
+    // Soft contact shadow: blurred, so the bed sits ON the ground.
     ctx.save();
-    ctx.translate(2, 5);
-    ctx.fillStyle = 'rgba(20, 10, 2, 0.30)';
+    ctx.filter = 'blur(5px)';
+    ctx.translate(3, 6);
+    ctx.fillStyle = 'rgba(20, 10, 2, 0.35)';
     bedPath(ctx, r, i);
     ctx.fill();
     ctx.restore();
+    // Ready / selected beds GLOW instead of wearing a hard border: a
+    // gold halo bled outside the soil, the soil itself covers the gold.
+    if (ready || selected) {
+      ctx.save();
+      ctx.shadowColor = ready ? '#f7c948' : '#ffd97a';
+      ctx.shadowBlur = 12;
+      bedPath(ctx, r, i);
+      ctx.fillStyle = ready ? 'rgba(247, 201, 72, 0.6)' : 'rgba(255, 217, 122, 0.55)';
+      ctx.fill();
+      ctx.restore();
+    }
     // Dug earth: a gradient body, clipped to the bed shape.
     ctx.save();
     bedPath(ctx, r, i);
@@ -305,7 +348,7 @@ function drawBeds(ctx, state, t) {
     ctx.fillStyle = gf;
     ctx.fillRect(r.x, r.y + r.h - 12, r.w, 12);
     // Soil texture: speckles and small stones, stable per bed.
-    for (let s = 0; s < 14; s++) {
+    for (let s = 0; s < 20; s++) {
       const px = r.x + 8 + hash2(i, s) * (r.w - 16);
       const py = r.y + 10 + hash2(i, s + 60) * (r.h - 20);
       ctx.fillStyle = hash2(i, s + 120) > 0.5 ? 'rgba(40, 22, 8, 0.5)' : 'rgba(255, 214, 160, 0.22)';
@@ -321,49 +364,59 @@ function drawBeds(ctx, state, t) {
       ctx.arc(px, py, 2 + hash2(i, s + 280) * 1.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Furrows: wavy, with a light ridge just above each dark line.
-    for (let f = 0; f < 3; f++) {
-      const fy = r.y + 16 + f * 15;
-      const wob = 2 + hash2(i, f + 300) * 2;
-      ctx.strokeStyle = 'rgba(255, 220, 170, 0.16)';
+    // Tilled soil: short broken furrow dashes, staggered and low
+    // contrast — long straight seams read as wooden planks.
+    for (let f = 0; f < 6; f++) {
+      const fy = r.y + 14 + hash2(i, f + 300) * (r.h - 26);
+      const fx = r.x + 10 + hash2(i, f + 340) * (r.w - 52);
+      const fl = 20 + hash2(i, f + 380) * 26;
+      const wob = 2 + hash2(i, f + 420) * 2;
+      ctx.strokeStyle = 'rgba(255, 220, 170, 0.08)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(r.x + 10, fy - 2);
-      ctx.quadraticCurveTo(r.x + r.w / 2, fy - 2 - wob, r.x + r.w - 10, fy - 2);
+      ctx.moveTo(fx, fy - 2);
+      ctx.quadraticCurveTo(fx + fl / 2, fy - 2 - wob, fx + fl, fy - 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(40, 20, 6, 0.55)';
+      ctx.strokeStyle = 'rgba(40, 20, 6, 0.30)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(r.x + 10, fy);
-      ctx.quadraticCurveTo(r.x + r.w / 2, fy - wob, r.x + r.w - 10, fy);
+      ctx.moveTo(fx, fy);
+      ctx.quadraticCurveTo(fx + fl / 2, fy - wob, fx + fl, fy);
       ctx.stroke();
     }
-    ctx.restore();
-    ctx.strokeStyle = ready ? '#f7c948' : selected ? '#ffd97a' : 'rgba(58, 33, 16, 0.85)';
-    ctx.lineWidth = ready || selected ? 3 : 1.5;
+    // Soft light rim just inside the edge — a highlight, not a border.
+    // The clip cuts the stroke's outer half, so no hard line survives.
+    ctx.strokeStyle = 'rgba(255, 220, 160, 0.16)';
+    ctx.lineWidth = 3;
     bedPath(ctx, r, i);
     ctx.stroke();
-    // Grass tufts overlapping the bed's edges: the bed is IN the ground.
-    ctx.strokeStyle = '#6fae4e';
-    ctx.lineWidth = 2;
-    for (let k = 0; k < 5; k++) {
-      const gx = r.x + 10 + hash2(i, k + 320) * (r.w - 20);
-      const top = k % 2 === 0;
-      const gy = top ? r.y + 2 : r.y + r.h - 2;
-      const dir = top ? -1 : 1;
+    ctx.restore();
+    // Dirt bleeding past the outline: specks and clods just outside the
+    // patch, so the soil spills into the grass instead of stopping at a line.
+    for (let s = 0; s < 8; s++) {
+      const edge = s % 4;
+      let px, py;
+      if (edge === 0) { px = r.x + 8 + hash2(i, s + 500) * (r.w - 16); py = r.y - 3 - hash2(i, s + 540) * 5; }
+      else if (edge === 1) { px = r.x + 8 + hash2(i, s + 500) * (r.w - 16); py = r.y + r.h + 3 + hash2(i, s + 540) * 5; }
+      else if (edge === 2) { px = r.x - 3 - hash2(i, s + 540) * 5; py = r.y + 10 + hash2(i, s + 500) * (r.h - 20); }
+      else { px = r.x + r.w + 3 + hash2(i, s + 540) * 5; py = r.y + 10 + hash2(i, s + 500) * (r.h - 20); }
+      ctx.fillStyle = hash2(i, s + 580) > 0.5 ? 'rgba(74, 44, 20, 0.8)' : 'rgba(58, 33, 16, 0.7)';
       ctx.beginPath();
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx - 3, gy + dir * 8);
-      ctx.moveTo(gx, gy);
-      ctx.lineTo(gx + 3, gy + dir * 9);
-      ctx.stroke();
+      ctx.arc(px, py, 1.4 + hash2(i, s + 620) * 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
     const cx = r.x + r.w / 2;
     if (bed.crop !== null) {
       const crop = cropById(bed.crop);
-      // The plant grows OUT of a soil mound: stem rooted, not floating.
-      drawSoilMound(ctx, cx, r.y + 33, 15);
-      drawCropSprite(ctx, crop, cx, r.y + 26, 26, bed.growth);
+      // The crop is drawn BIG first, then the soil heap is piled OVER
+      // its base: the stem's bottom third disappears INTO the heap, so
+      // the plant emerges from the earth instead of sitting on it.
+      ctx.save();
+      ctx.translate(cx, r.y + 26);
+      ctx.scale(1.7, 1.7);
+      drawCropSprite(ctx, crop, 0, 0, 22, bed.growth);
+      ctx.restore();
+      drawSoilMound(ctx, cx, r.y + 40, 26);
       if (ready) {
         // Sparkles on a ready crop.
         ctx.fillStyle = '#fff3b0';
@@ -398,21 +451,20 @@ function drawBeds(ctx, state, t) {
         }
       }
     } else if (bed.weeds) {
-      ctx.strokeStyle = '#6fae4e';
-      ctx.lineWidth = 2;
       for (const wx of [cx - 14, cx, cx + 14]) {
-        // Weeds root in a little soil tuft too.
+        // Stems first, then the soil tuft piled over their bases.
+        ctx.strokeStyle = '#6fae4e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(wx, r.y + r.h - 12);
+        ctx.lineTo(wx - 3, r.y + r.h - 30);
+        ctx.moveTo(wx, r.y + r.h - 12);
+        ctx.lineTo(wx + 3, r.y + r.h - 28);
+        ctx.stroke();
         ctx.fillStyle = '#4a2c14';
         ctx.beginPath();
-        ctx.ellipse(wx, r.y + r.h - 12, 6, 2.5, 0, 0, Math.PI * 2);
+        ctx.ellipse(wx, r.y + r.h - 12, 7, 3, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#6fae4e';
-        ctx.beginPath();
-        ctx.moveTo(wx, r.y + r.h - 12);
-        ctx.lineTo(wx - 3, r.y + r.h - 26);
-        ctx.moveTo(wx, r.y + r.h - 12);
-        ctx.lineTo(wx + 3, r.y + r.h - 24);
-        ctx.stroke();
       }
     } else {
       // A few green shoots of grass on an empty bed.
@@ -424,6 +476,30 @@ function drawBeds(ctx, state, t) {
         ctx.lineTo(wx, r.y + r.h - 18);
         ctx.stroke();
       }
+    }
+    // Grass tufts IN FRONT of the bed's edges, drawn last so they sit
+    // over the soil: the bed is behind grass, in the ground plane.
+    // Each tuft is three curved blades fanning from one base point —
+    // a two-blade V reads as a letter, a three-blade fan reads as grass.
+    // Bottom tufts stay clear of the READY!/growing label (middle free).
+    const tuft = (x, y) => {
+      const len = 11 + hash2(i, Math.round(x * 3 + y)) * 6;
+      ctx.lineWidth = 1.5;
+      for (const [spread, l] of [[-0.5, 0.8], [0, 1], [0.5, 0.85]]) {
+        const tipX = x + Math.sin(spread) * len * l;
+        const tipY = y - Math.cos(spread) * len * l;
+        ctx.strokeStyle = spread === 0 ? '#7cb95a' : '#5d9c3f';
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + Math.sin(spread) * len * 0.5, y - Math.cos(spread) * len * 0.5, tipX, tipY);
+        ctx.stroke();
+      }
+    };
+    for (const fx of [0.12, 0.26, 0.74, 0.88]) tuft(r.x + fx * r.w, r.y + r.h + 4);
+    for (const fx of [0.3, 0.7]) tuft(r.x + fx * r.w, r.y + 1);
+    for (const sy of [r.y + 20, r.y + r.h - 20]) {
+      tuft(r.x - 3, sy);
+      tuft(r.x + r.w + 3, sy);
     }
   }
 }
