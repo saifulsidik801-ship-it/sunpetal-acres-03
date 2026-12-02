@@ -1,284 +1,245 @@
-// Goldleaf Hollow v3 — world state: beds, gardener, days, seasons, coins,
-// the festival goal, market days, bees and chickens. One clear job: hold
-// the state and the rules that change it. Drawing lives in render.js.
+// Goldleaf Hollow — world state and rules: planting, watering, growth,
+// harvest, selling, buying seeds, ending the day, quests, animal income.
+// Written fresh for the v3 rewrite.
 
 import {
-  BED_COUNT, CROPS, CROP_ORDER, QUESTS, SEASONS, SEASON_DAYS, STAGE_NAMES,
-  START_COINS, START_SEEDS, WEATHERS, FESTIVAL_GOAL, FESTIVAL_DAY,
-  MARKET_DAY_MULT, HONEY_PER_DAY, EGG_PRICE,
+  CROPS, QUESTS, GOAL_COINS, LAST_DAY, EGG_COINS, HONEY_COINS,
+  INCOME_START_DAY, seasonOf, isMarketDay, cropById,
 } from './config.js';
 
-export function makeBed() {
-  return { crop: null, stage: 0, growth: 0, watered: false, weed: false, pest: false };
+export function emptyBed() {
+  return { crop: null, growth: 0, watered: false, weeds: false };
 }
 
-export function newGame() {
-  const state = {
+export function freshState() {
+  const seeds = {};
+  for (const c of CROPS) seeds[c.id] = c.seeds;
+  return {
+    screen: 'title', // title | play | over
     day: 1,
-    seasonIndex: 0,
-    weather: 'sunny',
-    coins: START_COINS,
-    seeds: { ...START_SEEDS },
-    harvest: { sunpetal: 0, tomato: 0, carrot: 0, pumpkin: 0, moonberry: 0, corn: 0, lettuce: 0, strawberry: 0 },
-    beds: Array.from({ length: BED_COUNT }, () => makeBed()),
+    coins: 20,
+    incomeTotal: 0,
+    beds: Array.from({ length: 18 }, () => emptyBed()),
+    seeds,
+    basket: {}, // cropId -> count harvested, waiting to sell
+    tool: 'water',
+    selectedCrop: 'tomato',
     questsDone: {},
-    stats: { planted: 0, watered: 0, harvested: 0, sold: 0, earned: 0, sprouts: 0, plantedKinds: new Set(), eggs: 0, honey: 0 },
-    gardener: { x: 640, y: 440, facing: 1, walking: false, watering: false, carrying: 'water' },
-    chickens: [
-      { x: 330, y: 418, ph: 0, dir: 1 },
-      { x: 380, y: 428, ph: 2, dir: -1 },
-      { x: 350, y: 438, ph: 4, dir: 1 },
-    ],
-    selectedSeed: 'sunpetal',
-    selectedTool: 'water',
-    log: [],
-    toast: null,
+    stats: { planted: 0, watered: 0, harvested: 0, sold: 0, maxCoins: 20 },
+    toast: '',
+    toastKind: '',
     toastUntil: 0,
-    time: 0, // seconds since load, drives animation
-    marketOpen: true,
-    selectedBed: -1,
-    festival: false,
-    over: false,
-    screen: 'title', // 'title' until the player starts, then 'game'
+    won: false,
+    frozen: false,
+    time: 0,
   };
-  return state;
 }
 
-export function seasonOf(state) {
-  return SEASONS[state.seasonIndex % SEASONS.length];
+export function season(state) {
+  return seasonOf(state.day);
 }
 
-export function seasonDay(state) {
-  return ((state.day - 1) % SEASON_DAYS) + 1;
+export function marketDay(state) {
+  return isMarketDay(state.day);
 }
 
-export function weatherOf(state) {
-  return WEATHERS[state.weather];
+// Daily growth gain for one planted bed. Favourite-season crops grow
+// a quarter faster; a watered bed grows half again as fast; winter
+// slows everything except the winter favourites.
+export function dailyGain(state, bed) {
+  const crop = cropById(bed.crop);
+  let gain = 1 / crop.days;
+  if (crop.fav === season(state).name) gain *= 1.25;
+  if (bed.watered) gain *= 1.5;
+  if (season(state).name === 'Winter' && crop.fav !== 'Winter') gain *= 0.75;
+  return gain;
 }
 
-export function isMarketDay(state) {
-  return state.day % SEASON_DAYS === 0;
+export function bedReady(bed) {
+  return bed.crop !== null && bed.growth >= 1;
 }
 
-export function growthNeeded(cropId) {
-  return CROPS[cropId].days;
+export function growingCount(state) {
+  return state.beds.filter((b) => b.crop !== null && b.growth < 1).length;
 }
 
-// A crop in its favourite season grows 25% faster — the packet shows a star.
-export function seasonBonus(state, cropId) {
-  return CROPS[cropId].fav === seasonOf(state).id ? 1.25 : 1.0;
+export function readyCount(state) {
+  return state.beds.filter(bedReady).length;
 }
 
-export function stageOf(bed) {
-  if (!bed.crop) return 0;
-  if (bed.growth >= growthNeeded(bed.crop)) return 5;
-  const frac = bed.growth / growthNeeded(bed.crop);
-  if (frac <= 0.01) return 1;
-  if (frac < 0.4) return 2;
-  if (frac < 0.75) return 3;
-  return 4;
+export function basketCount(state) {
+  return Object.values(state.basket).reduce((a, n) => a + n, 0);
 }
 
-export function say(state, text) {
-  state.log.unshift(text);
-  if (state.log.length > 5) state.log.pop();
+export function basketValue(state) {
+  let sum = 0;
+  for (const [id, n] of Object.entries(state.basket)) sum += cropById(id).price * n;
+  if (marketDay(state)) sum = Math.round(sum * 1.5);
+  return sum;
+}
+
+export function basketLines(state) {
+  const parts = [];
+  for (const c of CROPS) {
+    if (state.basket[c.id]) parts.push(`${c.short} ×${state.basket[c.id]}`);
+  }
+  return parts;
+}
+
+export function say(state, text, kind = '') {
   state.toast = text;
-  state.toastUntil = state.time + 3.2;
+  state.toastKind = kind;
+  state.toastUntil = state.time + 4;
 }
 
-export function plantSeed(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  if (!bed || bed.crop) return false;
-  const seed = state.selectedSeed;
-  if ((state.seeds[seed] ?? 0) <= 0) {
-    say(state, `Out of ${CROPS[seed].name} seeds — buy more at the market stall!`);
+// --- player actions -------------------------------------------------------
+
+export function plantBed(state, i) {
+  const bed = state.beds[i];
+  if (!bed || bed.crop !== null) return false;
+  const id = state.selectedCrop;
+  if ((state.seeds[id] || 0) <= 0) {
+    say(state, `No ${cropById(id).short} seeds left — double-click the packet to buy more.`);
     return false;
   }
-  state.seeds[seed]--;
-  bed.crop = seed;
-  bed.growth = 0;
-  bed.stage = 1;
+  state.seeds[id] -= 1;
+  bed.crop = id;
+  bed.growth = 0.06;
   bed.watered = false;
-  state.stats.planted++;
-  state.stats.plantedKinds.add(seed);
-  say(state, `Planted ${CROPS[seed].name} in bed ${bedIndex + 1}.`);
+  bed.weeds = false;
+  state.stats.planted += 1;
+  checkQuests(state);
   return true;
 }
 
-export function waterBed(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  if (!bed) return false;
-  if (!bed.crop) {
-    say(state, 'Nothing planted here yet — plant a seed first.');
-    return false;
-  }
-  if (bed.watered) {
-    say(state, 'This bed is already watered today.');
-    return false;
-  }
+export function waterBed(state, i) {
+  const bed = state.beds[i];
+  if (!bed || bed.crop === null || bedReady(bed)) return false;
+  if (bed.watered) return false;
   bed.watered = true;
-  bed.growth = Math.min(growthNeeded(bed.crop), bed.growth + 0.5);
-  bed.stage = stageOf(bed);
-  state.stats.watered++;
-  state.gardener.watering = true;
-  setTimeout(() => { state.gardener.watering = false; }, 450);
-  if (bed.stage === 2) state.stats.sprouts++;
-  say(state, `Watered the ${CROPS[bed.crop].name}. It drinks it up!`);
+  state.stats.watered += 1;
+  say(state, `Watered the ${cropById(bed.crop).name}. It drinks it up!`);
+  checkQuests(state);
   return true;
 }
 
-export function harvestBed(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  if (!bed || !bed.crop) return false;
-  if (stageOf(bed) < 5) {
-    say(state, `${CROPS[bed.crop].name} is not ready yet — ${STAGE_NAMES[stageOf(bed)]}.`);
-    return false;
-  }
-  const crop = bed.crop;
-  state.harvest[crop] = (state.harvest[crop] ?? 0) + 1;
-  state.stats.harvested++;
-  state.beds[bedIndex] = makeBed();
-  say(state, `Harvested a ${CROPS[crop].name}! It goes in the basket.`);
+export function harvestBed(state, i) {
+  const bed = state.beds[i];
+  if (!bed || !bedReady(bed)) return false;
+  state.basket[bed.crop] = (state.basket[bed.crop] || 0) + 1;
+  state.stats.harvested += 1;
+  const name = cropById(bed.crop).name;
+  state.beds[i] = emptyBed();
+  say(state, `Harvested a ${name} — into the basket!`);
+  checkQuests(state);
   return true;
 }
 
-// Selling: the basket sells one unit of one crop at a time, or everything
-// with "sell all". Market Day (every 7th day) pays 1.5x — the stall shouts it.
-export function sellCrop(state, cropId, count = 1) {
-  const have = state.harvest[cropId] ?? 0;
-  if (have <= 0) {
-    say(state, `No ${CROPS[cropId].name} in the basket to sell.`);
-    return 0;
-  }
-  const n = Math.min(count, have);
-  const mult = isMarketDay(state) ? MARKET_DAY_MULT : 1;
-  const price = Math.round(CROPS[cropId].sell * mult);
-  const total = price * n;
-  state.harvest[cropId] -= n;
-  state.coins += total;
-  state.stats.sold += n;
-  state.stats.earned += total;
-  say(state, `Sold ${n} ${CROPS[cropId].name} for ${total} coins${mult > 1 ? ' — Market Day 1.5x!' : ''}.`);
-  return total;
-}
+// --- selling, buying, ending the day --------------------------------------
 
 export function sellAll(state) {
-  let total = 0;
-  for (const id of CROP_ORDER) {
-    const have = state.harvest[id] ?? 0;
-    if (have > 0) total += sellCrop(state, id, have);
-  }
-  if (total === 0) say(state, 'The basket is empty — harvest something first.');
-  return total;
-}
-
-export function buySeed(state, cropId, count = 1) {
-  const cost = CROPS[cropId].seedCost * count;
-  if (state.coins < cost) {
-    say(state, `Not enough coins for ${CROPS[cropId].name} seeds (${cost}c).`);
+  const n = basketCount(state);
+  if (n === 0) {
+    say(state, 'Basket is empty — harvest ready crops first!');
     return false;
   }
-  state.coins -= cost;
-  state.seeds[cropId] = (state.seeds[cropId] ?? 0) + count;
-  say(state, `Bought ${count} ${CROPS[cropId].name} seed${count > 1 ? 's' : ''} for ${cost} coins.`);
-  return true;
-}
-
-export function buyAllSeeds(state) {
-  let bought = 0;
-  for (const id of CROP_ORDER) {
-    while (state.coins >= CROPS[id].seedCost) {
-      buySeed(state, id, 1);
-      bought++;
-    }
+  const value = basketValue(state);
+  state.coins += value;
+  state.stats.sold += n;
+  state.stats.maxCoins = Math.max(state.stats.maxCoins, state.coins);
+  state.basket = {};
+  if (marketDay(state)) {
+    say(state, `Market Day! Sold ${n} crops for ${value}c (1.5×)!`, 'gold');
+  } else {
+    say(state, `Sold ${n} crops for ${value}c.`, 'gold');
   }
-  if (bought === 0) say(state, 'Not enough coins to buy any seeds.');
-  return bought;
-}
-
-export function weedBed(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  if (!bed || !bed.weed) return false;
-  bed.weed = false;
-  say(state, 'Pulled the weeds out. The bed breathes again.');
+  checkQuests(state);
   return true;
 }
 
-export function clearPest(state, bedIndex) {
-  const bed = state.beds[bedIndex];
-  if (!bed || !bed.pest) return false;
-  bed.pest = false;
-  say(state, 'Shooed the pest away. The crop is safe.');
+export function buySeeds(state, id) {
+  const crop = cropById(id);
+  if (state.coins < crop.seedPrice) {
+    say(state, `Not enough coins for ${crop.short} seeds (${crop.seedPrice}c).`);
+    return false;
+  }
+  state.coins -= crop.seedPrice;
+  state.seeds[id] = (state.seeds[id] || 0) + 1;
+  say(state, `Bought a ${crop.short} seed for ${crop.seedPrice}c.`);
   return true;
 }
 
 export function endDay(state) {
-  if (state.over) return;
-  // Night work: the bees bring honey and the hens lay eggs — paid each morning.
-  const eggs = state.chickens.length;
-  const honey = HONEY_PER_DAY;
-  const eggCoins = eggs * EGG_PRICE;
-  state.coins += eggCoins + honey;
-  state.stats.eggs += eggs;
-  state.stats.honey += honey;
-
-  // Growth: watered crops grow by season rate; weeds slow them; pests bite.
-  for (const bed of state.beds) {
-    if (!bed.crop) continue;
-    const base = bed.watered ? 1 : 0.25;
-    const rate = base * seasonOf(state).growth * weatherOf(state).growth * seasonBonus(state, bed.crop);
-    let g = bed.growth + rate;
-    if (bed.weed) g -= 0.15;
-    if (bed.pest) g -= 0.3;
-    bed.growth = Math.max(0, Math.min(growthNeeded(bed.crop), g));
-    bed.stage = stageOf(bed);
-    bed.watered = false;
-  }
-
-  // Weather and hazards for tomorrow.
-  const season = seasonOf(state);
-  const roll = Math.random();
-  state.weather = season.id === 'winter' ? (roll < 0.4 ? 'snowy' : roll < 0.6 ? 'cloudy' : 'sunny')
-    : season.id === 'spring' ? (roll < 0.35 ? 'rainy' : roll < 0.6 ? 'cloudy' : 'sunny')
-    : season.id === 'autumn' ? (roll < 0.25 ? 'rainy' : roll < 0.55 ? 'cloudy' : 'sunny')
-    : (roll < 0.15 ? 'rainy' : roll < 0.4 ? 'cloudy' : 'sunny');
-  for (const bed of state.beds) {
-    if (bed.crop && Math.random() < 0.08) bed.weed = true;
-    if (bed.crop && Math.random() < 0.05) bed.pest = true;
-  }
-
-  state.day++;
-  if (state.day > FESTIVAL_DAY) {
-    state.over = true;
-    state.festival = state.coins >= FESTIVAL_GOAL;
+  if (state.day >= LAST_DAY) {
+    state.screen = 'over';
+    state.won = state.coins >= GOAL_COINS;
     return;
   }
-  const newSeasonIndex = Math.floor((state.day - 1) / SEASON_DAYS);
-  if (newSeasonIndex !== state.seasonIndex) {
-    state.seasonIndex = newSeasonIndex;
-    say(state, `${seasonOf(state).name} arrives! ${seasonOf(state).note}`);
+  // Crops grow overnight; a bed keeps its water only for the day it got it.
+  for (const bed of state.beds) {
+    if (bed.crop !== null && !bedReady(bed)) {
+      bed.growth = Math.min(1, bed.growth + dailyGain(state, bed));
+    }
+    bed.watered = false;
   }
-  say(state, `Day ${state.day}: +${eggCoins}c eggs, +${honey}c honey. ${isMarketDay(state) ? 'MARKET DAY — the stall pays 1.5x!' : 'A new morning in the garden.'}`);
+  // Now and then an empty bed sprouts weeds overnight; planting clears them.
+  const empty = state.beds.map((b, i) => (b.crop === null ? i : -1)).filter((i) => i >= 0);
+  if (empty.length > 0 && Math.random() < 0.3) {
+    state.beds[empty[Math.floor(Math.random() * empty.length)]].weeds = true;
+  }
+  state.day += 1;
+  // Hens and bees pay every morning from day 3 on.
+  if (state.day >= INCOME_START_DAY) {
+    const pay = EGG_COINS + HONEY_COINS;
+    state.coins += pay;
+    state.incomeTotal += pay;
+    state.stats.maxCoins = Math.max(state.stats.maxCoins, state.coins);
+    say(state, `Day ${state.day}: +${EGG_COINS}c eggs, +${HONEY_COINS}c honey.${state.day === LAST_DAY - 2 ? ' Two days to the Festival!' : ''}`);
+  } else {
+    say(state, `Day ${state.day} — a fresh morning in the garden.`);
+  }
+  checkQuests(state);
+}
+
+// --- quests ---------------------------------------------------------------
+
+function questMet(state, quest) {
+  const [key, num] = quest.need.split('>=');
+  const want = Number(num);
+  if (key === 'planted') return state.stats.planted >= want;
+  if (key === 'watered') return state.stats.watered >= want;
+  if (key === 'harvested') return state.stats.harvested >= want;
+  if (key === 'sold') return state.stats.sold >= want;
+  if (key === 'maxCoins') return state.stats.maxCoins >= want;
+  if (key === 'growing') return growingCount(state) >= want;
+  return false;
 }
 
 export function checkQuests(state) {
   for (const q of QUESTS) {
-    if (!state.questsDone[q.id] && q.check(state)) {
+    if (!state.questsDone[q.id] && questMet(state, q)) {
       state.questsDone[q.id] = true;
       state.coins += q.reward;
-      say(state, `Quest complete: ${q.text} (+${q.reward}c)`);
+      state.stats.maxCoins = Math.max(state.stats.maxCoins, state.coins);
+      say(state, `Quest complete: ${q.text} (+${q.reward}c)!`, 'gold');
     }
   }
-}
-
-export function totalHarvest(state) {
-  return Object.values(state.harvest).reduce((a, b) => a + b, 0);
 }
 
 export function questsDoneCount(state) {
   return Object.keys(state.questsDone).length;
 }
 
-export function festivalProgress(state) {
-  return Math.min(1, state.coins / FESTIVAL_GOAL);
+// --- helpers for staged shots ---------------------------------------------
+
+export function setBed(state, i, cropId, growth, watered = false) {
+  state.beds[i] = { crop: cropId, growth, watered, weeds: false };
+}
+
+export function setBasket(state, counts) {
+  state.basket = { ...counts };
+}
+
+export function setSeeds(state, counts) {
+  for (const c of CROPS) state.seeds[c.id] = counts[c.id] ?? c.seeds;
 }

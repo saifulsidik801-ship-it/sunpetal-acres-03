@@ -1,110 +1,91 @@
-// Goldleaf Hollow v3 — the gardener: a small original character drawn with
-// canvas paths. No sprites, no photos: every pixel of her is code. She
-// turns to face her walk direction, bobs while walking, and leans forward
-// with the watering can while watering.
+// Goldleaf Hollow — the gardener: a small farmer who walks the lawn with
+// her watering can. Written fresh for the v3 rewrite.
 
-export function gardenerFor(state) {
-  return { dir: state.gardener.dir, moving: state.gardener.moving, watering: state.gardener.watering };
+export function createGardener(x, y) {
+  return { x, y, tx: x, ty: y, dir: 1, step: 0, moving: false, tool: 'water' };
 }
 
-export function drawGardener(ctx, x, y, opts = {}) {
-  const s = opts.scale ?? 1;
-  const dir = opts.dir ?? 1;
-  const moving = !!opts.moving;
-  const watering = !!opts.watering;
-  const t = opts.t ?? 0;
+export function walkTo(g, x, y) {
+  g.tx = x;
+  g.ty = y;
+  g.moving = true;
+}
 
+// Move toward the target at ~140 px/s; returns true while still walking.
+export function updateGardener(g, dt) {
+  const dx = g.tx - g.x;
+  const dy = g.ty - g.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 3) {
+    g.moving = false;
+    return false;
+  }
+  const speed = 150 * dt;
+  const hop = Math.min(dist, speed);
+  g.x += (dx / dist) * hop;
+  g.y += (dy / dist) * hop;
+  g.dir = dx >= 0 ? 1 : -1;
+  g.step += dt * 9;
+  return true;
+}
+
+// Draw the gardener at her position. scale ~1 draws her about 46 px tall.
+export function drawGardener(ctx, g, scale = 1) {
+  const bob = g.moving ? Math.sin(g.step) * 2 * scale : 0;
+  const x = g.x;
+  const y = g.y + bob;
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(s, s);
-  ctx.scale(dir, 1);
-
-  const bob = moving ? Math.sin(t * 10) * 1.5 : 0;
-
+  ctx.scale(scale, scale);
   // Shadow.
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.fillStyle = 'rgba(20, 12, 4, 0.28)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 15, 4, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 22, 15, 5, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  // Legs — two boots stepping when moving.
-  ctx.fillStyle = '#5b3a29';
-  const step = moving ? Math.sin(t * 10) * 4 : 0;
-  ctx.fillRect(-7 + step, -11 + bob, 5, 11);
-  ctx.fillRect(2 - step, -11 - bob, 5, 11);
-
-  // Apron dress — sky blue overalls with a cream apron.
-  ctx.fillStyle = '#6aa9d8';
+  // Boots.
+  ctx.fillStyle = '#5d3a1e';
+  ctx.fillRect(-9, 14, 7, 8);
+  ctx.fillRect(2, 14, 7, 8);
+  // Dress (white apron) and blue sleeves.
+  ctx.fillStyle = '#f4ead2';
   ctx.beginPath();
-  ctx.moveTo(-11, -30);
-  ctx.lineTo(11, -30);
-  ctx.lineTo(13, -10);
-  ctx.lineTo(-13, -10);
+  ctx.moveTo(-8, -2);
+  ctx.lineTo(8, -2);
+  ctx.lineTo(11, 15);
+  ctx.lineTo(-11, 15);
   ctx.closePath();
   ctx.fill();
-
-  ctx.fillStyle = '#fff8e7';
+  ctx.fillStyle = '#6d8fd0';
+  ctx.fillRect(-12, -4, 6, 12);
+  ctx.fillRect(6, -4, 6, 12);
+  // Arms: one holds the watering can out to the side she faces, the other
+  // rests at her side.
+  ctx.fillStyle = '#7a9e7e';
   ctx.beginPath();
-  ctx.moveTo(-8, -30);
-  ctx.lineTo(8, -30);
-  ctx.lineTo(10, -12);
-  ctx.lineTo(-10, -12);
-  ctx.closePath();
+  ctx.arc(10 * g.dir, 2, 4, 0, Math.PI * 2);
   ctx.fill();
-
-  // Arms — one swings, one holds the watering can when watering.
-  ctx.strokeStyle = '#e8a87c';
-  ctx.lineWidth = 4;
-  ctx.lineCap = 'round';
-  if (watering) {
-    ctx.beginPath(); ctx.moveTo(-8, -28); ctx.lineTo(-14, -18); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(8, -28); ctx.lineTo(15, -16); ctx.stroke();
-  } else {
-    const swing = moving ? Math.sin(t * 10) * 3 : 0;
-    ctx.beginPath(); ctx.moveTo(-8, -28); ctx.lineTo(-12, -16 + swing); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(8, -28); ctx.lineTo(12, -16 - swing); ctx.stroke();
-  }
-
-  // Watering can — appears when watering.
-  if (watering) {
-    ctx.fillStyle = '#c0c8d0';
-    ctx.fillRect(12, -22, 10, 8);
-    ctx.fillStyle = '#9aa5b1';
-    ctx.fillRect(12, -22, 10, 3);
-    ctx.strokeStyle = '#8a94a0';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(22, -20); ctx.lineTo(28, -14); ctx.stroke();
-    // Droplets.
-    ctx.fillStyle = '#7ec8f0';
-    for (let i = 0; i < 3; i++) {
-      const dy = ((t * 60 + i * 8) % 18);
-      ctx.beginPath(); ctx.arc(27 + i * 2, -12 + dy, 1.5, 0, Math.PI * 2); ctx.fill();
-    }
-  }
-
-  // Head.
-  ctx.fillStyle = '#ffdbac';
-  ctx.beginPath(); ctx.arc(0, -38, 8, 0, Math.PI * 2); ctx.fill();
-
-  // Hair — two brown buns peeking under the hat.
-  ctx.fillStyle = '#6b4423';
-  ctx.beginPath(); ctx.arc(-8, -40, 3.5, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(8, -40, 3.5, 0, Math.PI * 2); ctx.fill();
-
-  // Straw hat — wide brim, warm yellow, with a red ribbon.
-  ctx.fillStyle = '#f2c94c';
-  ctx.beginPath(); ctx.ellipse(0, -43, 13, 3.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(0, -46, 7, Math.PI, 0); ctx.fill();
-  ctx.fillStyle = '#e4572e';
-  ctx.fillRect(-7, -45, 14, 2);
-
-  // Face — two eyes and a smile.
-  ctx.fillStyle = '#2b2b2b';
-  ctx.beginPath(); ctx.arc(-3, -38, 1, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(3, -38, 1, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#b56b45';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(0, -36, 2.5, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-
+  ctx.fillStyle = '#f2c9a0';
+  ctx.beginPath();
+  ctx.arc(-9 * g.dir, 3, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Watering can.
+  ctx.fillStyle = '#8fae9a';
+  ctx.fillRect(10 * g.dir - 3, -2, 12, 8);
+  ctx.fillStyle = '#6b8f7a';
+  ctx.fillRect(10 * g.dir + 9, 0, 8, 2);
+  // Head and straw hat.
+  ctx.fillStyle = '#f2c9a0';
+  ctx.beginPath();
+  ctx.arc(0, -12, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e8c25a';
+  ctx.beginPath();
+  ctx.ellipse(0, -16, 15, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, -17, 8, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#c98f2e';
+  ctx.fillRect(-8, -18, 16, 2);
   ctx.restore();
 }

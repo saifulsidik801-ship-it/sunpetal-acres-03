@@ -1,53 +1,93 @@
-// Goldleaf Hollow v3 — pointer input: translate a canvas click into a game
-// action. The toolbar and top bar are handled in main.js; this file owns
-// the garden itself: beds, the market stall, the coop and the beehive.
-// (Scene band is y 66–498; the stall, coop and hive live in the backdrop.)
+// Goldleaf Hollow — pointer and keyboard input. Hit-tests the canvas
+// against the beds, toolbar, stall and top-bar buttons, and turns keys
+// into tool/seed selection. Written fresh for the v3 rewrite.
 
-import { bedAtPoint } from './render.js';
-import { plantSeed, waterBed, harvestBed, weedBed, clearPest, sellAll, say } from './world.js';
+import { CROPS, BEDS, TOOLS, PACKETS, BASKET, STALL, bedRect } from './config.js';
 
-// The market stall sits in the illustration's lower right (y 380–498 is
-// above the toolbar). The coop and hive stand on the lawn below the beds.
-export const STALL_RECT = { x: 950, y: 380, w: 290, h: 118 };
-export const COOP_RECT = { x: 400, y: 390, w: 90, h: 80 };
-export const HIVE_RECT = { x: 600, y: 390, w: 90, h: 80 };
+// Top-bar buttons, shared with the HUD drawing code.
+export const END_DAY_BTN = { x: 1128, y: 10, w: 140, h: 44 };
+export const MUSIC_BTN = { x: 1082, y: 10, w: 40, h: 44 };
 
-export function inRect(x, y, r) {
+function inside(r, x, y) {
   return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 }
 
-export function handleCanvasPointer(state, x, y, audio, onBed) {
-  const bedIndex = bedAtPoint(x, y);
-  if (bedIndex >= 0) {
-    const bed = state.beds[bedIndex];
-    state.selectedBed = bedIndex;
-    if (bed.weed) { weedBed(state, bedIndex); audio.click(); return true; }
-    if (bed.pest) { clearPest(state, bedIndex); audio.click(); return true; }
-    const tool = state.selectedTool;
-    if (tool === 'plant') {
-      if (plantSeed(state, bedIndex)) audio.plant();
-    } else if (tool === 'water') {
-      if (waterBed(state, bedIndex)) audio.water();
-    } else if (tool === 'harvest') {
-      if (harvestBed(state, bedIndex)) audio.harvest();
+function toolRect(i) {
+  return { x: TOOLS.x, y: TOOLS.y + i * (TOOLS.h + TOOLS.gap), w: TOOLS.w, h: TOOLS.h };
+}
+
+function packetRect(i) {
+  return { x: PACKETS.x + i * (PACKETS.w + PACKETS.gap), y: PACKETS.y, w: PACKETS.w, h: PACKETS.h };
+}
+
+export function bindInput(canvas, api) {
+  function toGame(ev) {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - r.left) / r.width) * canvas.width,
+      y: ((ev.clientY - r.top) / r.height) * canvas.height,
+    };
+  }
+
+  canvas.addEventListener('click', (ev) => {
+    const { x, y } = toGame(ev);
+    api.onClick(x, y);
+  });
+
+  // A right-click must never pop a menu over the garden mid-play.
+  canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+  canvas.addEventListener('dblclick', (ev) => {
+    const { x, y } = toGame(ev);
+    for (let i = 0; i < CROPS.length; i++) {
+      if (inside(packetRect(i), x, y)) {
+        api.onBuySeed(CROPS[i].id);
+        return;
+      }
     }
-    if (onBed) onBed(bedIndex);
-    return true;
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (ev.repeat) return;
+    const k = ev.key.toLowerCase();
+    if (k === ' ') {
+      ev.preventDefault();
+      api.onSpace();
+    } else if (k === 'm') {
+      api.onMusic();
+    } else if (k === 'q') {
+      api.onTool('water');
+    } else if (k === 'w') {
+      api.onTool('trowel');
+    } else if (k === 'e') {
+      api.onTool('basket');
+    } else if (k >= '1' && k <= '8') {
+      api.onSelectCrop(CROPS[Number(k) - 1].id);
+    }
+  });
+
+  // Expose the hit areas so the main loop can answer clicks.
+  return { toolRect, packetRect };
+}
+
+export function hitAt(state, x, y) {
+  // Returns what a click at (x, y) means, or null.
+  if (state.screen === 'title') return { kind: 'start' };
+  if (state.screen === 'over') return { kind: 'restart' };
+  if (inside(END_DAY_BTN, x, y)) return { kind: 'endday' };
+  if (inside(MUSIC_BTN, x, y)) return { kind: 'music' };
+  if (inside(STALL, x, y)) return { kind: 'stall' };
+  if (inside(BASKET, x, y)) return { kind: 'basket' };
+  for (let i = 0; i < 3; i++) {
+    if (inside(toolRect(i), x, y)) {
+      return { kind: 'tool', tool: ['water', 'trowel', 'basket'][i] };
+    }
   }
-  if (inRect(x, y, STALL_RECT)) {
-    const total = sellAll(state);
-    if (total > 0) audio.coin();
-    return true;
+  for (let i = 0; i < CROPS.length; i++) {
+    if (inside(packetRect(i), x, y)) return { kind: 'packet', crop: CROPS[i].id };
   }
-  if (inRect(x, y, COOP_RECT)) {
-    say(state, 'The hens cluck happily. They lay 3 eggs every morning.');
-    audio.chicken();
-    return true;
+  for (let i = 0; i < BEDS.cols * BEDS.rows; i++) {
+    if (inside(bedRect(i), x, y)) return { kind: 'bed', index: i };
   }
-  if (inRect(x, y, HIVE_RECT)) {
-    say(state, 'The bees hum in their hive. +5 coins of honey every morning.');
-    audio.click();
-    return true;
-  }
-  return false;
+  return null;
 }
