@@ -1,8 +1,8 @@
 # Goldleaf Hollow — 4 seasons, 8 crops, bees & chickens, market days, 8 quests, 18 beds: plant, water, harvest, earn 500 coins before winter ends
 
-[![Competition](https://make.fun/badge/competition/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
-[![Rank](https://make.fun/badge/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
-[![Reward](https://make.fun/badge/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![make.fun · best-gardening-game-20261201-2200](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
+[![rank](https://make.fun/badge/best-gardening-game-20261201-2200/saifulsidik801-ship-it/sunpetal-acres-03/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
+[![reward](https://make.fun/badge/best-gardening-game-20261201-2200/saifulsidik801-ship-it/sunpetal-acres-03/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200?utm_source=github&utm_medium=readme&utm_campaign=best-gardening-game-20261201-2200)
 
 A complete cozy gardening game rendered as a hand-painted storybook garden. Four seasonal illustration backdrops (spring blossoms, summer sun, autumn harvest, winter snow) set the scene; 18 soil beds hold 8 original crops that grow through 6 visible stages; a gardener walks the lawn with her watering can; hens lay eggs and bees bring honey every morning; the market stall pays 1.5× on Market Day; 8 quests guide the year; and the 500-coin Harvest Festival goal waits at the end of Winter.
 
